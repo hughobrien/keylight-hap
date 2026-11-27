@@ -29,4 +29,4 @@ To refresh `vendorHash` in `flake.nix` after updating `go.mod` / `go.sum`: set `
 
 ## Workflow & Skills
 
-This repository uses the Forge `standard` archetype (`inputs.ci`, `checks.x86_64-linux.gate`, `.forgejo/workflows/ci.yml`, `.cycle.toml`). Follow the `forge` and `forge-repo` skills when operating here.
+This repository uses the Forge `standard` archetype (`inputs.ci`, `checks.x86_64-linux.gate`, `.forgejo/workflows/ci.yml`, `.cycle.toml`). Follow the `forge`, `forge-repo`, and `bigthink-deploy` skills when operating here (for `bigthink` deploys, update only the `keylight-hap` flake input in `nixos-bigthink`).
