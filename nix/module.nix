@@ -10,18 +10,25 @@
 #     };
 #   }
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.keylight-hap;
-in {
+in
+{
   options.services.keylight-hap = {
     enable = lib.mkEnableOption "keylight-hap — Elgato Key Light to HomeKit bridge";
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = pkgs.keylight-hap or (throw
-        "services.keylight-hap.package is unset. Set it explicitly, e.g. `services.keylight-hap.package = inputs.keylight-hap.packages.\${pkgs.system}.default;`.");
+      default =
+        pkgs.keylight-hap
+          or (throw "services.keylight-hap.package is unset. Set it explicitly, e.g. `services.keylight-hap.package = inputs.keylight-hap.packages.\${pkgs.system}.default;`.");
       defaultText = lib.literalExpression "pkgs.keylight-hap";
       description = "The keylight-hap package providing /bin/keylight-hap.";
     };
@@ -86,7 +93,7 @@ in {
   config = lib.mkIf cfg.enable {
     users.users.${cfg.user} = {
       isSystemUser = true;
-      group = cfg.group;
+      inherit (cfg) group;
       description = "keylight-hap daemon user";
     };
     users.groups.${cfg.group} = { };
@@ -100,11 +107,16 @@ in {
       serviceConfig = {
         ExecStart = lib.concatStringsSep " " [
           "${cfg.package}/bin/keylight-hap"
-          "--bridge-name" (lib.escapeShellArg cfg.bridgeName)
-          "--port" (toString cfg.port)
-          "--poll-interval" cfg.pollInterval
-          "--discovery-timeout" cfg.discoveryTimeout
-          "--state-dir" cfg.stateDir
+          "--bridge-name"
+          (lib.escapeShellArg cfg.bridgeName)
+          "--port"
+          (toString cfg.port)
+          "--poll-interval"
+          cfg.pollInterval
+          "--discovery-timeout"
+          cfg.discoveryTimeout
+          "--state-dir"
+          cfg.stateDir
         ];
         User = cfg.user;
         Group = cfg.group;
@@ -127,14 +139,22 @@ in {
         ProtectClock = true;
         ProtectHostname = true;
         ProtectProc = "invisible";
-        RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" "AF_NETLINK" ];
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+          "AF_NETLINK"
+        ];
         RestrictNamespaces = true;
         RestrictRealtime = true;
         RestrictSUIDSGID = true;
         LockPersonality = true;
         MemoryDenyWriteExecute = true;
         SystemCallArchitectures = "native";
-        SystemCallFilter = [ "@system-service" "~@privileged" ];
+        SystemCallFilter = [
+          "@system-service"
+          "~@privileged"
+        ];
       };
     };
 

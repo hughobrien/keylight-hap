@@ -263,7 +263,7 @@ go vet ./... && gofmt -l .
 
 Project layout:
 
-```
+```text
 cmd/keylight-hap/      entrypoint: flags/env, discovery, lifecycle
 internal/elgato/       HTTP client for the light + an in-memory fake device
 internal/discover/     mDNS browse of _elg._tcp

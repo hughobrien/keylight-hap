@@ -1,0 +1,32 @@
+# keylight-hap
+
+Go daemon and NixOS module that discovers Elgato Key Lights on the LAN via mDNS (`_elg._tcp`) and exposes them to Apple HomeKit via `brutella/hap` (including Adaptive Lighting).
+
+## Commands
+
+All builds, checks, and dev tooling run through Nix and `cycle`:
+
+```sh
+nix build .#keylight-hap     # build binary package
+nix run .#default            # run keylight-hap
+nix develop                  # shell with go_1_27, gopls, gotools, go-tools, and ci lint tools
+nix flake check --all-systems --no-build
+
+cycle test-fast              # gofmt, go vet, go test ./...
+cycle test-slow              # go test -race, nixfmt, statix, deadnix, actionlint, rumdl
+```
+
+To refresh `vendorHash` in `flake.nix` after updating `go.mod` / `go.sum`: set `vendorHash = pkgs.lib.fakeHash;`, run `nix build .#keylight-hap`, and paste the reported `got: sha256-...` hash.
+
+## Architecture
+
+- `cmd/keylight-hap/`: CLI entrypoint, flag/env parsing, mDNS discovery loop, and HAP server lifecycle.
+- `internal/elgato/`: HTTP client (`:9123/elgato/*`) and in-memory fake Key Light for tests.
+- `internal/discover/`: mDNS browse helper for `_elg._tcp.local.`.
+- `internal/bridge/`: HomeKit accessory wiring, PIN + FsStore persistence, Adaptive Lighting schedule persistence, and polling sync loop.
+- `nix/module.nix`: `services.keylight-hap` NixOS module (`AF_NETLINK` is required in `RestrictAddressFamilies` so Go's `net.Interfaces()` works for mDNS advertising).
+- `docs/superpowers/`: historical design specs and implementation plans (excluded from `rumdl` checks).
+
+## Workflow & Skills
+
+This repository uses the Forge `standard` archetype (`inputs.ci`, `checks.x86_64-linux.gate`, `.forgejo/workflows/ci.yml`, `.cycle.toml`). Follow the `forge` and `forge-repo` skills when operating here.
