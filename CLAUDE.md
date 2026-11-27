@@ -1,0 +1,3 @@
+# keylight-hap
+
+@AGENTS.md
