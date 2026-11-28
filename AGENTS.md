@@ -4,7 +4,7 @@ Go daemon and NixOS module that discovers Elgato Key Lights on the LAN via mDNS 
 
 ## Commands
 
-All builds, checks, and dev tooling run through Nix and `cycle`:
+Use `cycle` by default for all development rather than editing `main` directly (see [cycle usage](https://forgejo.wg/hughobrien/cycle/src/branch/main/EXAMPLES.md)); all builds, checks, and dev tooling run through Nix and `cycle`:
 
 ```sh
 nix build .#keylight-hap     # build binary package
@@ -13,7 +13,7 @@ nix develop                  # shell with go_1_27, gopls, gotools, go-tools, and
 nix flake check --all-systems --no-build
 
 cycle test-fast              # gofmt, go vet, go test, nixfmt, statix, deadnix, actionlint, rumdl
-cycle test-slow              # go test -race ./...
+cycle test-all               # full suite (adds go test -race ./...)
 ```
 
 To refresh `vendorHash` in `flake.nix` after updating `go.mod` / `go.sum`: set `vendorHash = pkgs.lib.fakeHash;`, run `nix build .#keylight-hap`, and paste the reported `got: sha256-...` hash.
