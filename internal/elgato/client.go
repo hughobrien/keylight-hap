@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -55,16 +58,26 @@ type wireLights struct {
 
 // Client talks to one Key Light at host:port.
 type Client struct {
-	mu       sync.RWMutex
-	hostPort string
-	hc       *http.Client
+	mu         sync.RWMutex
+	hostPort   string
+	hc         *http.Client
+	retryDelay time.Duration
 }
 
 // New returns a client for a light addressed as "host:port" (no scheme).
 func New(hostPort string) *Client {
+	tr := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   2 * time.Second,
+			KeepAlive: 15 * time.Second,
+		}).DialContext,
+		DisableKeepAlives:     true,
+		ResponseHeaderTimeout: 3 * time.Second,
+	}
 	return &Client{
-		hostPort: hostPort,
-		hc:       &http.Client{Timeout: 4 * time.Second},
+		hostPort:   hostPort,
+		hc:         &http.Client{Transport: tr, Timeout: 4 * time.Second},
+		retryDelay: 150 * time.Millisecond,
 	}
 }
 
@@ -115,12 +128,8 @@ func b2i(b bool) int {
 
 // Get returns the first light's current state.
 func (c *Client) Get(ctx context.Context) (State, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL()+"/elgato/lights", nil)
-	if err != nil {
-		return State{}, err
-	}
 	var out wireLights
-	if err := c.do(req, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/elgato/lights", nil, true, &out); err != nil {
 		return State{}, err
 	}
 	if len(out.Lights) == 0 {
@@ -149,13 +158,8 @@ func (c *Client) Set(ctx context.Context, p Patch) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.baseURL()+"/elgato/lights", bytes.NewReader(payload))
-	if err != nil {
-		return State{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
 	var out wireLights
-	if err := c.do(req, &out); err != nil {
+	if err := c.do(ctx, http.MethodPut, "/elgato/lights", payload, true, &out); err != nil {
 		return State{}, err
 	}
 	if len(out.Lights) == 0 {
@@ -166,12 +170,8 @@ func (c *Client) Set(ctx context.Context, p Patch) (State, error) {
 
 // Info returns device metadata.
 func (c *Client) Info(ctx context.Context) (Info, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL()+"/elgato/accessory-info", nil)
-	if err != nil {
-		return Info{}, err
-	}
 	var out Info
-	if err := c.do(req, &out); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/elgato/accessory-info", nil, true, &out); err != nil {
 		return Info{}, err
 	}
 	return out, nil
@@ -179,31 +179,76 @@ func (c *Client) Info(ctx context.Context) (Info, error) {
 
 // Identify flashes the light.
 func (c *Client) Identify(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL()+"/elgato/identify", nil)
-	if err != nil {
-		return err
-	}
-	return c.do(req, nil)
+	return c.do(ctx, http.MethodPost, "/elgato/identify", nil, false, nil)
 }
 
-func (c *Client) do(req *http.Request, out interface{}) error {
-	resp, err := c.hc.Do(req)
-	if err != nil {
+func (c *Client) do(ctx context.Context, method, path string, body []byte, retryable bool, out interface{}) error {
+	err, transient := c.doOnce(ctx, method, path, body, out)
+	if err == nil || !retryable || !transient || ctx.Err() != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		if msg := strings.TrimSpace(string(body)); msg != "" {
-			return fmt.Errorf("elgato: %s %s -> %s: %s", req.Method, req.URL.Path, resp.Status, msg)
+	if c.retryDelay > 0 {
+		timer := time.NewTimer(c.retryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
 		}
-		return fmt.Errorf("elgato: %s %s -> %s", req.Method, req.URL.Path, resp.Status)
+	}
+	err, _ = c.doOnce(ctx, method, path, body, out)
+	return err
+}
+
+func (c *Client) doOnce(ctx context.Context, method, path string, body []byte, out interface{}) (error, bool) {
+	var bodyReader io.Reader
+	if body != nil {
+		bodyReader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL()+path, bodyReader)
+	if err != nil {
+		return err, false
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return err, isTransientNetErr(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if msg := strings.TrimSpace(string(errBody)); msg != "" {
+			return fmt.Errorf("elgato: %s %s -> %s: %s", req.Method, req.URL.Path, resp.Status, msg), false
+		}
+		return fmt.Errorf("elgato: %s %s -> %s", req.Method, req.URL.Path, resp.Status), false
 	}
 	if out == nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return nil
+		return nil, false
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out); err != nil {
+		return err, isTransientNetErr(err)
+	}
+	return nil, false
+}
+
+func isTransientNetErr(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH) {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 func fromWire(l wireLight) State {
