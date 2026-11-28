@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 	"os"
@@ -17,11 +18,14 @@ const pinFile = "pin.txt"
 // stateDir/pin.txt, generating and saving a strong one if absent or invalid.
 func loadOrGeneratePin(stateDir string) (string, error) {
 	path := filepath.Join(stateDir, pinFile)
-	if data, err := os.ReadFile(path); err == nil {
+	data, err := os.ReadFile(path)
+	if err == nil {
 		pin := strings.TrimSpace(string(data))
 		if validPin(pin) {
 			return pin, nil
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
 	pin, err := generatePin()
 	if err != nil {
@@ -30,10 +34,40 @@ func loadOrGeneratePin(stateDir string) (string, error) {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, []byte(pin+"\n"), 0o600); err != nil {
+	if err := writeFileAtomic(path, []byte(pin+"\n"), 0o600); err != nil {
 		return "", err
 	}
 	return pin, nil
+}
+
+func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 func validPin(pin string) bool {

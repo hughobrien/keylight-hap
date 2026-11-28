@@ -2,6 +2,9 @@ package elgato
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -64,4 +67,73 @@ func TestInfoAndIdentify(t *testing.T) {
 	if d.IdentifyCount() != 1 {
 		t.Fatalf("identify not called")
 	}
+}
+
+func TestSetHostPort(t *testing.T) {
+	d1 := NewFakeDevice()
+	defer d1.Close()
+	d2 := NewFakeDevice()
+	defer d2.Close()
+
+	c := New(d1.HostPort())
+	b := 88
+	if _, err := New(d2.HostPort()).Set(context.Background(), Patch{Brightness: &b}); err != nil {
+		t.Fatalf("seed d2: %v", err)
+	}
+
+	c.SetHostPort(d2.HostPort())
+	if got := c.HostPort(); got != d2.HostPort() {
+		t.Fatalf("HostPort() = %q, want %q", got, d2.HostPort())
+	}
+	st, err := c.Get(context.Background())
+	if err != nil {
+		t.Fatalf("Get after SetHostPort: %v", err)
+	}
+	if st.Brightness != 88 {
+		t.Fatalf("brightness = %d, want 88", st.Brightness)
+	}
+}
+
+func TestHTTPErrorsAndEmptyLights(t *testing.T) {
+	t.Run("non-200 with body", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+		}))
+		defer srv.Close()
+
+		c := New(srv.URL[len("http://"):])
+		_, err := c.Get(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "503") || !strings.Contains(err.Error(), "busy") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("non-200 empty body", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		c := New(srv.URL[len("http://"):])
+		_, err := c.Get(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "500") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("empty lights array on Get and Set", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"numberOfLights":0,"lights":[]}`))
+		}))
+		defer srv.Close()
+
+		c := New(srv.URL[len("http://"):])
+		if _, err := c.Get(context.Background()); err == nil {
+			t.Fatal("expected error from Get on empty lights")
+		}
+		on := true
+		if _, err := c.Set(context.Background(), Patch{On: &on}); err == nil {
+			t.Fatal("expected error from Set on empty lights")
+		}
+	})
 }

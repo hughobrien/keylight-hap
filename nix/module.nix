@@ -28,7 +28,7 @@ in
       type = lib.types.package;
       default =
         pkgs.keylight-hap
-          or (throw "services.keylight-hap.package is unset. Set it explicitly, e.g. `services.keylight-hap.package = inputs.keylight-hap.packages.\${pkgs.system}.default;`.");
+          or (throw "services.keylight-hap.package is unset. Set it explicitly, e.g. `services.keylight-hap.package = inputs.keylight-hap.packages.\${pkgs.stdenv.hostPlatform.system}.default;`.");
       defaultText = lib.literalExpression "pkgs.keylight-hap";
       description = "The keylight-hap package providing /bin/keylight-hap.";
     };
@@ -39,10 +39,26 @@ in
       description = "Name shown in iOS during HomeKit pairing.";
     };
 
+    bindAddr = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      description = "Optional IP/host to bind the HAP TCP listener to (empty = all interfaces).";
+    };
+
     port = lib.mkOption {
       type = lib.types.port;
       default = 0;
       description = "HAP TCP port. 0 = ephemeral (OS-assigned). Pin a port if the firewall needs a fixed hole.";
+    };
+
+    interfaces = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Optional list of network interface names to restrict mDNS discovery,
+        HomeKit mDNS advertisement, and openFirewall rules to. Empty means
+        all multicast interfaces.
+      '';
     };
 
     pollInterval = lib.mkOption {
@@ -58,7 +74,7 @@ in
     };
 
     stateDir = lib.mkOption {
-      type = lib.types.path;
+      type = lib.types.str;
       default = "/var/lib/keylight-hap";
       description = ''
         Directory where the HAP server persists pairing keys + the generated
@@ -66,6 +82,12 @@ in
         /var/lib/keylight-hap (the StateDirectory) to be writable under
         ProtectSystem=strict.
       '';
+    };
+
+    debug = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Enable verbose HAP debug logging (logs raw protocol payloads).";
     };
 
     user = lib.mkOption {
@@ -85,7 +107,8 @@ in
       default = false;
       description = ''
         Open the HAP TCP port (when pinned) and mDNS UDP 5353 in the firewall.
-        HomeKit needs inbound UDP/5353 for iPhones to discover the bridge.
+        HomeKit needs inbound UDP/5353 for iPhones to discover the bridge. When
+        `interfaces` is non-empty, rules are scoped to those interfaces.
       '';
     };
   };
@@ -105,24 +128,36 @@ in
       wantedBy = [ "multi-user.target" ];
 
       serviceConfig = {
-        ExecStart = lib.concatStringsSep " " [
-          "${cfg.package}/bin/keylight-hap"
-          "--bridge-name"
-          (lib.escapeShellArg cfg.bridgeName)
-          "--port"
-          (toString cfg.port)
-          "--poll-interval"
-          cfg.pollInterval
-          "--discovery-timeout"
-          cfg.discoveryTimeout
-          "--state-dir"
-          cfg.stateDir
-        ];
+        ExecStart = lib.escapeShellArgs (
+          [
+            "${cfg.package}/bin/keylight-hap"
+            "--bridge-name"
+            cfg.bridgeName
+            "--port"
+            (toString cfg.port)
+            "--poll-interval"
+            cfg.pollInterval
+            "--discovery-timeout"
+            cfg.discoveryTimeout
+            "--state-dir"
+            cfg.stateDir
+          ]
+          ++ lib.optionals (cfg.bindAddr != "") [
+            "--bind"
+            cfg.bindAddr
+          ]
+          ++ lib.optionals (cfg.interfaces != [ ]) [
+            "--iface"
+            (lib.concatStringsSep "," cfg.interfaces)
+          ]
+          ++ lib.optional cfg.debug "--debug"
+        );
         User = cfg.user;
         Group = cfg.group;
         Restart = "on-failure";
         RestartSec = "5s";
         StateDirectory = "keylight-hap";
+        StateDirectoryMode = "0700";
 
         # Hardening. AF_NETLINK is REQUIRED: Go's net.Interfaces() (used by the
         # hap mDNS responder) needs it, or the bridge advertises on zero
@@ -158,9 +193,19 @@ in
       };
     };
 
-    networking.firewall = lib.mkIf cfg.openFirewall {
-      allowedUDPPorts = [ 5353 ];
-      allowedTCPPorts = lib.optional (cfg.port != 0) cfg.port;
-    };
+    networking.firewall = lib.mkIf cfg.openFirewall (
+      if cfg.interfaces != [ ] then
+        {
+          interfaces = lib.genAttrs cfg.interfaces (_: {
+            allowedUDPPorts = [ 5353 ];
+            allowedTCPPorts = lib.optional (cfg.port != 0) cfg.port;
+          });
+        }
+      else
+        {
+          allowedUDPPorts = [ 5353 ];
+          allowedTCPPorts = lib.optional (cfg.port != 0) cfg.port;
+        }
+    );
   };
 }
