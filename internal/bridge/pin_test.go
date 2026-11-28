@@ -49,3 +49,25 @@ func TestFormatPin(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestLoadOrGeneratePin_RegeneratesInvalid(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pin.txt")
+	if err := os.WriteFile(path, []byte("12345678\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pin, err := loadOrGeneratePin(dir)
+	if err != nil {
+		t.Fatalf("loadOrGeneratePin: %v", err)
+	}
+	if pin == "12345678" || !validPin(pin) {
+		t.Fatalf("expected weak pin to be replaced, got %q", pin)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("pin file mode %o, want 0600", fi.Mode().Perm())
+	}
+}

@@ -94,7 +94,7 @@ nix build github:hughobrien/keylight-hap
 ./result/bin/keylight-hap
 ```
 
-From source (Go 1.26+):
+From source (Go 1.27+):
 
 ```sh
 go build ./cmd/keylight-hap && ./keylight-hap
@@ -111,7 +111,9 @@ so there is no config file.
 | Flag                  | Env                              | Default                 | Meaning                                  |
 |-----------------------|----------------------------------|-------------------------|------------------------------------------|
 | `--bridge-name`       | `KEYLIGHT_HAP_BRIDGE_NAME`       | `keylight-hap`          | Name shown during HomeKit pairing.       |
+| `--bind`              | `KEYLIGHT_HAP_BIND`              | `""`                    | Optional IP/host for HAP TCP listener.   |
 | `--port`              | `KEYLIGHT_HAP_PORT`              | `0`                     | HAP TCP port; 0 = OS-assigned ephemeral. |
+| `--iface`             | `KEYLIGHT_HAP_IFACES`            | `""`                    | Comma-separated interfaces for mDNS/HAP. |
 | `--poll-interval`     | `KEYLIGHT_HAP_POLL_INTERVAL`     | `20s`                   | State-sync poll period.                  |
 | `--discovery-timeout` | `KEYLIGHT_HAP_DISCOVERY_TIMEOUT` | `5s`                    | mDNS browse window per attempt.          |
 | `--state-dir`         | `KEYLIGHT_HAP_STATE_DIR`         | `/var/lib/keylight-hap` | PIN + pairing storage directory.         |
@@ -185,11 +187,14 @@ journalctl -u keylight-hap | grep -i pin
 |-------------------------------------|--------------------|------------------------------------------|
 | `services.keylight-hap.enable`      | `false`            | Enable the service.                      |
 | `keylight-hap.bridgeName`                       | `"keylight-hap"`   | Name shown during pairing.               |
+| `keylight-hap.bindAddr`                         | `""`               | Optional IP/host for HAP TCP listener.   |
 | `keylight-hap.port`                             | `0`                | HAP TCP port (0 = ephemeral).            |
+| `keylight-hap.interfaces`                       | `[ ]`              | Restrict mDNS, HAP, and firewall rules.  |
 | `keylight-hap.pollInterval`                     | `"20s"`            | State-sync poll period.                  |
 | `keylight-hap.discoveryTimeout`                 | `"5s"`             | mDNS browse window per attempt.          |
 | `keylight-hap.stateDir`                         | `/var/lib/keylight-hap` | PIN + pairing storage.              |
-| `keylight-hap.openFirewall`                     | `false`            | Open mDNS + the pinned HAP port.         |
+| `keylight-hap.debug`                            | `false`            | Verbose HAP debug logging.               |
+| `keylight-hap.openFirewall`                     | `false`            | Open mDNS + the pinned HAP port (scoped to `interfaces` when set). |
 
 > **Impermanence:** if your root is wiped on boot, persist
 > `/var/lib/keylight-hap` (e.g. add it to your impermanence `directories`).
@@ -199,7 +204,7 @@ journalctl -u keylight-hap | grep -i pin
 
 The 8-digit HomeKit PIN is generated on first run (random, screened against
 HomeKit's weak-PIN list), written to `pin.txt` (mode 0600) in the state
-directory, and logged at startup as `XXXX-XXXX`:
+directory, and logged at startup as `XXXX-XXXX` while the bridge is unpaired:
 
 ```sh
 journalctl -u keylight-hap | grep -i pin
@@ -239,12 +244,14 @@ this project builds against, ported from the reverse-engineered formats in
 
 Deliberate choices, not bugs:
 
-- **Startup snapshot.** The set of lights is fixed when the daemon starts. A
-  light added, removed, or re-addressed (new DHCP lease) afterwards isn't
-  picked up until you restart the service. A light that goes offline stays
-  present-but-unreachable in Home with its last-known values. This keeps the
-  bridge simple and avoids re-announcing the HomeKit accessory database at
-  runtime (which `brutella/hap` isn't built for).
+- **Startup snapshot.** Discovered lights are persisted in `lights.json` with
+  stable HomeKit accessory IDs, so the bridge can start even if a known light
+  is temporarily unplugged and will automatically re-resolve a changed DHCP IP
+  via mDNS after repeated poll failures. Newly added lights still require a
+  service restart. A light that goes offline stays present-but-unreachable in
+  Home with its last-known values. This keeps the bridge simple and avoids
+  re-announcing the HomeKit accessory database at runtime (which `brutella/hap`
+  isn't built for).
 - **White temperature only.** Key Lights are white-with-adjustable-temperature
   devices; there is no hue/saturation to expose. The RGB Light Strip uses a
   different light object and is out of scope.

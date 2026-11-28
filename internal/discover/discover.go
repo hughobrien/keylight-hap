@@ -3,9 +3,11 @@ package discover
 
 import (
 	"context"
+	"log/slog"
 	"net"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/brutella/dnssd"
@@ -37,49 +39,83 @@ func entryToLight(e dnssd.BrowseEntry) (Light, bool) {
 }
 
 // Browse performs a single mDNS browse for up to `window`, returning all
-// distinct lights found (deduplicated by mDNS instance name).
-func Browse(ctx context.Context, window time.Duration) ([]Light, error) {
+// distinct lights found (deduplicated by mDNS instance name). If ifaces is
+// non-empty, browsing is restricted to those network interface names.
+func Browse(ctx context.Context, window time.Duration, ifaces ...string) ([]Light, error) {
 	ctx, cancel := context.WithTimeout(ctx, window)
 	defer cancel()
 
+	var mu sync.Mutex
 	found := map[string]Light{}
 	add := func(e dnssd.BrowseEntry) {
 		if l, ok := entryToLight(e); ok {
+			mu.Lock()
 			found[l.Name] = l
+			mu.Unlock()
 		}
 	}
 	rmv := func(e dnssd.BrowseEntry) {}
 
-	err := dnssd.LookupType(ctx, ServiceType, add, rmv)
+	var err error
+	if len(ifaces) > 0 {
+		err = dnssd.LookupTypeAtInterfaces(ctx, ServiceType, add, rmv, ifaces...)
+	} else {
+		err = dnssd.LookupType(ctx, ServiceType, add, rmv)
+	}
 	if err != nil && ctx.Err() == nil {
 		// A real error, not just the timeout we imposed.
 		return nil, err
 	}
 
+	mu.Lock()
 	out := make([]Light, 0, len(found))
 	for _, l := range found {
 		out = append(out, l)
 	}
+	mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
 // BrowseUntilFound browses repeatedly (each attempt up to `window`) until at
 // least one light is found or ctx is cancelled. Between empty attempts it
-// waits `backoff`.
-func BrowseUntilFound(ctx context.Context, window, backoff time.Duration) ([]Light, error) {
-	for {
-		lights, err := Browse(ctx, window)
+// waits with exponential backoff starting at `backoff` up to 60s.
+func BrowseUntilFound(ctx context.Context, window, backoff time.Duration, ifaces ...string) ([]Light, error) {
+	if backoff <= 0 {
+		backoff = 5 * time.Second
+	}
+	maxBackoff := 60 * time.Second
+	if backoff > maxBackoff {
+		maxBackoff = backoff
+	}
+	curBackoff := backoff
+
+	for attempt := 1; ; attempt++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		lights, err := Browse(ctx, window, ifaces...)
 		if err != nil {
 			return nil, err
 		}
 		if len(lights) > 0 {
 			return lights, nil
 		}
+		if curBackoff < maxBackoff || attempt%10 == 0 {
+			slog.Info("no Key Lights found yet; retrying", "attempt", attempt, "backoff", curBackoff, "ifaces", ifaces)
+		}
+		timer := time.NewTimer(curBackoff)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return nil, ctx.Err()
-		case <-time.After(backoff):
+		case <-timer.C:
+		}
+		if curBackoff < maxBackoff {
+			curBackoff *= 2
+			if curBackoff > maxBackoff {
+				curBackoff = maxBackoff
+			}
 		}
 	}
 }

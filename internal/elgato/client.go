@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -54,16 +55,35 @@ type wireLights struct {
 
 // Client talks to one Key Light at host:port.
 type Client struct {
-	base string
-	hc   *http.Client
+	mu       sync.RWMutex
+	hostPort string
+	hc       *http.Client
 }
 
 // New returns a client for a light addressed as "host:port" (no scheme).
 func New(hostPort string) *Client {
 	return &Client{
-		base: "http://" + hostPort,
-		hc:   &http.Client{Timeout: 4 * time.Second},
+		hostPort: hostPort,
+		hc:       &http.Client{Timeout: 4 * time.Second},
 	}
+}
+
+// HostPort returns the current target "host:port".
+func (c *Client) HostPort() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.hostPort
+}
+
+// SetHostPort updates the target "host:port" for subsequent requests.
+func (c *Client) SetHostPort(hostPort string) {
+	c.mu.Lock()
+	c.hostPort = hostPort
+	c.mu.Unlock()
+}
+
+func (c *Client) baseURL() string {
+	return "http://" + c.HostPort()
 }
 
 func clampBrightness(v int) int {
@@ -95,7 +115,7 @@ func b2i(b bool) int {
 
 // Get returns the first light's current state.
 func (c *Client) Get(ctx context.Context) (State, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/elgato/lights", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL()+"/elgato/lights", nil)
 	if err != nil {
 		return State{}, err
 	}
@@ -129,7 +149,7 @@ func (c *Client) Set(ctx context.Context, p Patch) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+"/elgato/lights", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.baseURL()+"/elgato/lights", bytes.NewReader(payload))
 	if err != nil {
 		return State{}, err
 	}
@@ -146,7 +166,7 @@ func (c *Client) Set(ctx context.Context, p Patch) (State, error) {
 
 // Info returns device metadata.
 func (c *Client) Info(ctx context.Context) (Info, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/elgato/accessory-info", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL()+"/elgato/accessory-info", nil)
 	if err != nil {
 		return Info{}, err
 	}
@@ -159,7 +179,7 @@ func (c *Client) Info(ctx context.Context) (Info, error) {
 
 // Identify flashes the light.
 func (c *Client) Identify(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/elgato/identify", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL()+"/elgato/identify", nil)
 	if err != nil {
 		return err
 	}
@@ -180,9 +200,10 @@ func (c *Client) do(req *http.Request, out interface{}) error {
 		return fmt.Errorf("elgato: %s %s -> %s", req.Method, req.URL.Path, resp.Status)
 	}
 	if out == nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return nil
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
 }
 
 func fromWire(l wireLight) State {

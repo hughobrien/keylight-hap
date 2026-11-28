@@ -30,11 +30,19 @@
           keylight-hap-pkg = pkgs.buildGo127Module {
             pname = "keylight-hap";
             inherit version;
-            src = ./.;
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./go.mod
+                ./go.sum
+                ./cmd
+                ./internal
+              ];
+            };
             # NAR hash of this module set. To refresh after changing deps: set to
             # pkgs.lib.fakeHash, run `nix build .#keylight-hap`, paste the
             # reported `got:` hash here.
-            vendorHash = "sha256-RDPCuwFAjyOsa2r4qJAsSRJC+rsjhIFBbL9yK3zBB80=";
+            vendorHash = "sha256-FPycfIi6BSAldjaYttjmQexXnuwn+13FRe8PXNGscTo=";
             subPackages = [ "cmd/keylight-hap" ];
             ldflags = [
               "-s"

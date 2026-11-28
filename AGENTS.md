@@ -12,8 +12,8 @@ nix run .#default            # run keylight-hap
 nix develop                  # shell with go_1_27, gopls, gotools, go-tools, and ci lint tools
 nix flake check --all-systems --no-build
 
-cycle test-fast              # gofmt, go vet, go test ./...
-cycle test-slow              # go test -race, nixfmt, statix, deadnix, actionlint, rumdl
+cycle test-fast              # gofmt, go vet, go test, nixfmt, statix, deadnix, actionlint, rumdl
+cycle test-slow              # go test -race ./...
 ```
 
 To refresh `vendorHash` in `flake.nix` after updating `go.mod` / `go.sum`: set `vendorHash = pkgs.lib.fakeHash;`, run `nix build .#keylight-hap`, and paste the reported `got: sha256-...` hash.
