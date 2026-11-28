@@ -2,6 +2,8 @@ package bridge
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -205,4 +207,98 @@ func TestPollLoop_SyncsAndReResolvesIP(t *testing.T) {
 	}
 	t.Fatalf("pollLoop did not re-resolve and sync: hostPort=%q brightness=%d",
 		b.lights[0].client.HostPort(), b.lights[0].bright.Value())
+}
+
+func TestPollLoop_RecoverAndCooldown(t *testing.T) {
+	d := elgato.NewFakeDevice()
+	hp := d.HostPort()
+
+	var (
+		mu      sync.Mutex
+		calls   []LightTarget
+		acted   = true
+		recover = atomic.Int32{}
+	)
+
+	b, err := New(context.Background(), Options{
+		StateDir:        t.TempDir(),
+		BridgeName:      "test-bridge",
+		PollInterval:    15 * time.Millisecond,
+		Lights:          []Target{{Name: "Elgato Key Light C998", Client: elgato.New(hp)}},
+		RecoverAfter:    40 * time.Millisecond,
+		RecoverCooldown: 300 * time.Millisecond,
+		Recover: func(_ context.Context, target LightTarget) (bool, error) {
+			recover.Add(1)
+			mu.Lock()
+			calls = append(calls, target)
+			a := acted
+			mu.Unlock()
+			return a, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	d.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.pollLoop(ctx, b.lights[0])
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && recover.Load() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if recover.Load() != 1 {
+		t.Fatalf("recover calls = %d, want 1", recover.Load())
+	}
+
+	// During RecoverCooldown, additional poll failures must not re-trigger Recover.
+	time.Sleep(100 * time.Millisecond)
+	if recover.Load() != 1 {
+		t.Fatalf("recover fired during cooldown: calls = %d", recover.Load())
+	}
+
+	mu.Lock()
+	got := calls[0]
+	mu.Unlock()
+	if got.MAC != "AA:BB:CC:DD:EE:01" || got.HostPort != hp {
+		t.Fatalf("unexpected LightTarget: %+v", got)
+	}
+}
+
+func TestPollLoop_RecoverNotAssociatedDoesNotSpam(t *testing.T) {
+	d := elgato.NewFakeDevice()
+	hp := d.HostPort()
+	var recoverCalls atomic.Int32
+
+	b, err := New(context.Background(), Options{
+		StateDir:        t.TempDir(),
+		BridgeName:      "test-bridge",
+		PollInterval:    15 * time.Millisecond,
+		Lights:          []Target{{Name: "Elgato Key Light C998", Client: elgato.New(hp)}},
+		RecoverAfter:    20 * time.Millisecond,
+		RecoverCooldown: 30 * time.Minute,
+		Recover: func(context.Context, LightTarget) (bool, error) {
+			recoverCalls.Add(1)
+			return false, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	d.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go b.pollLoop(ctx, b.lights[0])
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && recoverCalls.Load() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(120 * time.Millisecond)
+	if got := recoverCalls.Load(); got != 1 {
+		t.Fatalf("recover calls = %d, want 1 (must not spam every poll tick)", got)
+	}
 }

@@ -31,6 +31,7 @@ type lightAccessory struct {
 
 	name             string
 	serial           string
+	mac              string
 	mdnsName         string
 	initiallyOffline bool
 
@@ -144,6 +145,7 @@ func newLightAccessory(ctx context.Context, aid uint64, name, mdnsName string, i
 		ct:       ct,
 		name:     name,
 		serial:   info.SerialNumber,
+		mac:      info.MACAddress,
 		mdnsName: mdnsName,
 		ctx:      ctx,
 		client:   client,

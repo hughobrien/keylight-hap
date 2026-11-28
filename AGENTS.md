@@ -24,6 +24,7 @@ To refresh `vendorHash` in `flake.nix` after updating `go.mod` / `go.sum`: set `
 - `internal/elgato/`: HTTP client (`:9123/elgato/*`) and in-memory fake Key Light for tests.
 - `internal/discover/`: mDNS browse helper for `_elg._tcp.local.`.
 - `internal/bridge/`: HomeKit accessory wiring, PIN + FsStore persistence, Adaptive Lighting schedule persistence, and polling sync loop.
+- `internal/unifi/`: opt-in UniFi controller client (`--unifi-kick`) for kicking stuck associated lights.
 - `nix/module.nix`: `services.keylight-hap` NixOS module (`AF_NETLINK` is required in `RestrictAddressFamilies` so Go's `net.Interfaces()` works for mDNS advertising).
 - `docs/superpowers/`: historical design specs and implementation plans (excluded from `rumdl` checks).
 

@@ -31,6 +31,7 @@ func NewFakeDevice() *FakeDevice {
 			SerialNumber:    "FAKE0000",
 			FirmwareVersion: "1.0.3",
 			DisplayName:     "Fake Light",
+			MACAddress:      "AA:BB:CC:DD:EE:01",
 		},
 	}
 	mux := http.NewServeMux()

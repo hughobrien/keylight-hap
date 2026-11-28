@@ -42,6 +42,7 @@ type Info struct {
 	SerialNumber    string `json:"serialNumber"`
 	FirmwareVersion string `json:"firmwareVersion"`
 	DisplayName     string `json:"displayName"`
+	MACAddress      string `json:"macAddress,omitempty"`
 }
 
 // wire types mirror the device JSON exactly.
