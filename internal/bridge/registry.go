@@ -140,6 +140,22 @@ func (r *registry) updateHostPort(serial, mdnsName, hostPort string) bool {
 	return false
 }
 
+func (r *registry) updateInfo(serial, mdnsName string, info elgato.Info) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.lights {
+		if (serial != "" && r.lights[i].Serial == serial) ||
+			(mdnsName != "" && r.lights[i].MDNSName == mdnsName) {
+			if r.lights[i].Info == info {
+				return false
+			}
+			r.lights[i].Info = info
+			return true
+		}
+	}
+	return false
+}
+
 func (r *registry) save() error {
 	r.mu.Lock()
 	data, err := json.MarshalIndent(r.lights, "", "  ")

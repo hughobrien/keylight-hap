@@ -111,9 +111,75 @@ in
         `interfaces` is non-empty, rules are scoped to those interfaces.
       '';
     };
+
+    unifiKick = {
+      enable = lib.mkEnableOption "UniFi Wi-Fi client kick recovery for unreachable Key Lights";
+
+      url = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        description = "UniFi controller base URL (e.g. https://[::1]:8443).";
+      };
+
+      site = lib.mkOption {
+        type = lib.types.str;
+        default = "default";
+        description = "UniFi site name.";
+      };
+
+      user = lib.mkOption {
+        type = lib.types.str;
+        default = "";
+        description = "UniFi username.";
+      };
+
+      passwordFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = "Path to UniFi password file loaded via systemd LoadCredential.";
+      };
+
+      insecureSkipVerify = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Skip TLS verification when talking to the UniFi controller.";
+      };
+
+      after = lib.mkOption {
+        type = lib.types.str;
+        default = "5m";
+        description = "Continuous poll failure duration before attempting a UniFi kick.";
+      };
+
+      cooldown = lib.mkOption {
+        type = lib.types.str;
+        default = "30m";
+        description = "Minimum interval between UniFi kicks per light.";
+      };
+
+      minUptime = lib.mkOption {
+        type = lib.types.str;
+        default = "2m";
+        description = "Minimum UniFi client association uptime before kicking.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = lib.optionals cfg.unifiKick.enable [
+      {
+        assertion = cfg.unifiKick.url != "";
+        message = "services.keylight-hap.unifiKick.url must be set when unifiKick.enable is true.";
+      }
+      {
+        assertion = cfg.unifiKick.user != "";
+        message = "services.keylight-hap.unifiKick.user must be set when unifiKick.enable is true.";
+      }
+      {
+        assertion = cfg.unifiKick.passwordFile != null;
+        message = "services.keylight-hap.unifiKick.passwordFile must be set when unifiKick.enable is true.";
+      }
+    ];
     users.users.${cfg.user} = {
       isSystemUser = true;
       inherit (cfg) group;
@@ -151,7 +217,30 @@ in
             (lib.concatStringsSep "," cfg.interfaces)
           ]
           ++ lib.optional cfg.debug "--debug"
+          ++ lib.optionals cfg.unifiKick.enable (
+            [
+              "--unifi-kick"
+              "--unifi-url"
+              cfg.unifiKick.url
+              "--unifi-site"
+              cfg.unifiKick.site
+              "--unifi-user"
+              cfg.unifiKick.user
+              "--unifi-password-file"
+              "/run/credentials/keylight-hap.service/unifi-password"
+              "--unifi-kick-after"
+              cfg.unifiKick.after
+              "--unifi-kick-cooldown"
+              cfg.unifiKick.cooldown
+              "--unifi-min-uptime"
+              cfg.unifiKick.minUptime
+            ]
+            ++ lib.optional cfg.unifiKick.insecureSkipVerify "--unifi-insecure-skip-verify"
+          )
         );
+        LoadCredential = lib.optionals cfg.unifiKick.enable [
+          "unifi-password:${toString cfg.unifiKick.passwordFile}"
+        ];
         User = cfg.user;
         Group = cfg.group;
         Restart = "on-failure";

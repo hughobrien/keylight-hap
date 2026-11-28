@@ -18,10 +18,13 @@ import (
 )
 
 const (
-	defaultPollInterval = 20 * time.Second
-	pollWarnRepeat      = 30 * time.Minute
-	resolveCooldown     = 5 * time.Minute
-	resolveFailThresh   = 3
+	defaultPollInterval         = 20 * time.Second
+	pollWarnRepeat              = 30 * time.Minute
+	resolveCooldown             = 5 * time.Minute
+	resolveFailThresh           = 3
+	defaultRecoverAfter         = 5 * time.Minute
+	defaultRecoverCooldown      = 30 * time.Minute
+	defaultRecoverCheckInterval = 5 * time.Minute
 )
 
 // Target is a discovered light to expose: a display-name hint and its client.
@@ -30,16 +33,26 @@ type Target struct {
 	Client *elgato.Client
 }
 
+// LightTarget identifies a light for out-of-band recovery hooks.
+type LightTarget struct {
+	Name     string
+	MAC      string
+	HostPort string
+}
+
 // Options configures the bridge.
 type Options struct {
-	StateDir     string
-	BridgeName   string
-	BindAddr     string
-	Port         int
-	Ifaces       []string
-	PollInterval time.Duration
-	Lights       []Target
-	Resolve      func(ctx context.Context) ([]discover.Light, error)
+	StateDir        string
+	BridgeName      string
+	BindAddr        string
+	Port            int
+	Ifaces          []string
+	PollInterval    time.Duration
+	Lights          []Target
+	Resolve         func(ctx context.Context) ([]discover.Light, error)
+	Recover         func(ctx context.Context, target LightTarget) (bool, error)
+	RecoverAfter    time.Duration
+	RecoverCooldown time.Duration
 }
 
 // Bridge holds the assembled HAP server and the light accessories it polls.
@@ -47,10 +60,13 @@ type Bridge struct {
 	Server *hap.Server
 	Pin    string
 
-	lights   []*lightAccessory
-	poll     time.Duration
-	registry *registry
-	resolve  func(ctx context.Context) ([]discover.Light, error)
+	lights          []*lightAccessory
+	poll            time.Duration
+	registry        *registry
+	resolve         func(ctx context.Context) ([]discover.Light, error)
+	recover         func(ctx context.Context, target LightTarget) (bool, error)
+	recoverAfter    time.Duration
+	recoverCooldown time.Duration
 
 	resolveMu   sync.Mutex
 	lastResolve time.Time
@@ -74,10 +90,22 @@ func New(ctx context.Context, opts Options) (*Bridge, error) {
 		return nil, fmt.Errorf("bridge: no lights")
 	}
 
+	recoverAfter := opts.RecoverAfter
+	if recoverAfter <= 0 {
+		recoverAfter = defaultRecoverAfter
+	}
+	recoverCooldown := opts.RecoverCooldown
+	if recoverCooldown <= 0 {
+		recoverCooldown = defaultRecoverCooldown
+	}
+
 	b := &Bridge{
-		poll:     poll,
-		registry: reg,
-		resolve:  opts.Resolve,
+		poll:            poll,
+		registry:        reg,
+		resolve:         opts.Resolve,
+		recover:         opts.Recover,
+		recoverAfter:    recoverAfter,
+		recoverCooldown: recoverCooldown,
 	}
 
 	store := hap.NewFsStore(opts.StateDir)
@@ -216,6 +244,9 @@ func (b *Bridge) pollLoop(ctx context.Context, la *lightAccessory) {
 	unreachable := la.initiallyOffline
 	consecFails := 0
 	var lastWarn time.Time
+	var firstFail time.Time
+	var lastRecover time.Time
+	lastRecoverActed := false
 
 	for {
 		select {
@@ -228,12 +259,16 @@ func (b *Bridge) pollLoop(ctx context.Context, la *lightAccessory) {
 				if ctx.Err() != nil {
 					return
 				}
+				if firstFail.IsZero() {
+					firstFail = time.Now()
+				}
 				consecFails++
 				if !unreachable || time.Since(lastWarn) >= pollWarnRepeat {
 					slog.Warn("poll failed", "light", la.name, "addr", la.client.HostPort(), "failures", consecFails, "err", err)
 					unreachable = true
 					lastWarn = time.Now()
 				}
+				recovered := false
 				if b.resolve != nil && consecFails >= resolveFailThresh {
 					if b.tryReResolve(ctx, la) {
 						gen = la.currentWriteGen()
@@ -241,7 +276,30 @@ func (b *Bridge) pollLoop(ctx context.Context, la *lightAccessory) {
 							slog.Info("light reachable", "light", la.name, "addr", la.client.HostPort())
 							unreachable = false
 							consecFails = 0
+							firstFail = time.Time{}
 							la.syncIfFresh(retrySt, gen)
+							recovered = true
+						}
+					}
+				}
+				if !recovered && b.recover != nil && time.Since(firstFail) >= b.recoverAfter && (b.resolve == nil || consecFails >= resolveFailThresh) {
+					wait := b.recoverCooldown
+					if !lastRecoverActed && defaultRecoverCheckInterval < wait {
+						wait = defaultRecoverCheckInterval
+					}
+					if lastRecover.IsZero() || time.Since(lastRecover) >= wait {
+						lastRecover = time.Now()
+						acted, recErr := b.recover(ctx, LightTarget{
+							Name:     la.name,
+							MAC:      la.mac,
+							HostPort: la.client.HostPort(),
+						})
+						if ctx.Err() != nil {
+							return
+						}
+						lastRecoverActed = acted
+						if recErr != nil {
+							slog.Warn("light recovery failed", "light", la.name, "addr", la.client.HostPort(), "err", recErr)
 						}
 					}
 				}
@@ -252,6 +310,17 @@ func (b *Bridge) pollLoop(ctx context.Context, la *lightAccessory) {
 				unreachable = false
 			}
 			consecFails = 0
+			firstFail = time.Time{}
+			if la.mac == "" {
+				if info, infoErr := la.client.Info(ctx); infoErr == nil && info.MACAddress != "" {
+					la.mac = info.MACAddress
+					if b.registry != nil && b.registry.updateInfo(la.serial, la.mdnsName, info) {
+						if err := b.registry.save(); err != nil {
+							slog.Warn("save light registry failed", "err", err)
+						}
+					}
+				}
+			}
 			la.syncIfFresh(st, gen)
 		}
 	}

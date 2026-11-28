@@ -118,6 +118,15 @@ so there is no config file.
 | `--discovery-timeout` | `KEYLIGHT_HAP_DISCOVERY_TIMEOUT` | `5s`                    | mDNS browse window per attempt.          |
 | `--state-dir`         | `KEYLIGHT_HAP_STATE_DIR`         | `/var/lib/keylight-hap` | PIN + pairing storage directory.         |
 | `--debug`             | `KEYLIGHT_HAP_DEBUG`             | `false`                 | Verbose HAP debug logging (raw protocol payloads). |
+| `--unifi-kick`        | `KEYLIGHT_HAP_UNIFI_KICK`        | `false`                 | Kick stuck lights via UniFi controller.  |
+| `--unifi-url`         | `KEYLIGHT_HAP_UNIFI_URL`         | `""`                    | UniFi controller base URL.               |
+| `--unifi-site`        | `KEYLIGHT_HAP_UNIFI_SITE`        | `"default"`             | UniFi site name.                         |
+| `--unifi-user`        | `KEYLIGHT_HAP_UNIFI_USER`        | `""`                    | UniFi username.                          |
+| `--unifi-password-file` | `KEYLIGHT_HAP_UNIFI_PASSWORD_FILE` | `""`                  | Path to UniFi password file.             |
+| `--unifi-insecure-skip-verify` | `KEYLIGHT_HAP_UNIFI_INSECURE_SKIP_VERIFY` | `false`        | Skip TLS verification for UniFi URL.     |
+| `--unifi-kick-after`  | `KEYLIGHT_HAP_UNIFI_KICK_AFTER`  | `5m`                    | Poll failure window before kicking.      |
+| `--unifi-kick-cooldown` | `KEYLIGHT_HAP_UNIFI_KICK_COOLDOWN` | `30m`                 | Minimum interval between kicks per light. |
+| `--unifi-min-uptime`  | `KEYLIGHT_HAP_UNIFI_MIN_UPTIME`  | `2m`                    | Minimum UniFi uptime before kicking.     |
 
 ## NixOS
 
@@ -195,6 +204,15 @@ journalctl -u keylight-hap | grep -i pin
 | `keylight-hap.stateDir`                         | `/var/lib/keylight-hap` | PIN + pairing storage.              |
 | `keylight-hap.debug`                            | `false`            | Verbose HAP debug logging.               |
 | `keylight-hap.openFirewall`                     | `false`            | Open mDNS + the pinned HAP port (scoped to `interfaces` when set). |
+| `keylight-hap.unifiKick.enable`                 | `false`            | Enable opt-in UniFi `kick-sta` recovery. |
+| `keylight-hap.unifiKick.url`                    | `""`               | UniFi controller base URL.               |
+| `keylight-hap.unifiKick.site`                   | `"default"`        | UniFi site name.                         |
+| `keylight-hap.unifiKick.user`                   | `""`               | UniFi username.                          |
+| `keylight-hap.unifiKick.passwordFile`           | `null`             | Password file loaded via `LoadCredential`. |
+| `keylight-hap.unifiKick.insecureSkipVerify`     | `false`            | Skip TLS verification for UniFi URL.     |
+| `keylight-hap.unifiKick.after`                  | `"5m"`             | Poll failure window before kicking.      |
+| `keylight-hap.unifiKick.cooldown`               | `"30m"`            | Minimum interval between kicks per light. |
+| `keylight-hap.unifiKick.minUptime`              | `"2m"`             | Minimum UniFi uptime before kicking.     |
 
 > **Impermanence:** if your root is wiped on boot, persist
 > `/var/lib/keylight-hap` (e.g. add it to your impermanence `directories`).
@@ -275,6 +293,7 @@ cmd/keylight-hap/      entrypoint: flags/env, discovery, lifecycle
 internal/elgato/       HTTP client for the light + an in-memory fake device
 internal/discover/     mDNS browse of _elg._tcp
 internal/bridge/       HAP accessory wiring, PIN/FsStore, the poll loop
+internal/unifi/        opt-in UniFi controller client for kicking stuck lights
 nix/module.nix         the services.keylight-hap NixOS module
 ```
 

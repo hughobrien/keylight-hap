@@ -61,7 +61,7 @@ func TestInfoAndIdentify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Info: %v", err)
 	}
-	if info.SerialNumber != "FAKE0000" || info.DisplayName != "Fake Light" {
+	if info.SerialNumber != "FAKE0000" || info.DisplayName != "Fake Light" || info.MACAddress != "AA:BB:CC:DD:EE:01" {
 		t.Fatalf("unexpected info: %+v", info)
 	}
 
