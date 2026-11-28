@@ -1,6 +1,3 @@
-github.com/brutella/dnssd v1.2.14/go.mod h1:tG4GE8orv6+irE5rdsNgb6MJSxm6cyMUKdC5jmD22gk=
-github.com/brutella/dnssd v1.2.15-0.20260227152348-8c9d3cd68d00 h1:AFX4185OcUPGNW5E0c2x9w2LLYdRITJofsV04GFdOoY=
-github.com/brutella/dnssd v1.2.15-0.20260227152348-8c9d3cd68d00/go.mod h1:tG4GE8orv6+irE5rdsNgb6MJSxm6cyMUKdC5jmD22gk=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
@@ -8,8 +5,10 @@ github.com/go-chi/chi v1.5.4/go.mod h1:uaf8YgoFazUOkPBG7fxPftUylNumIev9awIWOENIu
 github.com/go-chi/chi v1.5.5 h1:vOB/HbEMt9QqBqErz07QehcOKHaWFtuj87tTDVz2qXE=
 github.com/go-chi/chi v1.5.5/go.mod h1:C9JqLr3tIYjDOZpzn+BCuxY8z8vmca43EeMgyZt7irw=
 github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
-github.com/hughobrien/hap v0.0.36-0.20261128061107-016e6af0a9ac h1:xwBYJWVNWBqnlVYr1dyZuzUssllJx+2Ogy7lfNq+Q+8=
-github.com/hughobrien/hap v0.0.36-0.20261128061107-016e6af0a9ac/go.mod h1:vWJ+URAmB9aEXZ6bWeqO9iHwz+pcb89eR1pNYK2ZAUM=
+github.com/hughobrien/dnssd v1.2.15-0.20261128065052-c8992a5dcb51 h1:zcwZulgRUJ5nKJUhh/b3DjfH715JLjBDjMJmDTErfss=
+github.com/hughobrien/dnssd v1.2.15-0.20261128065052-c8992a5dcb51/go.mod h1:tG4GE8orv6+irE5rdsNgb6MJSxm6cyMUKdC5jmD22gk=
+github.com/hughobrien/hap v0.0.36-0.20261128065219-73083d7f7721 h1:iGO10b6p0l2K9Sw60MemD+VMCRWEWAXQXU35uk6hqrA=
+github.com/hughobrien/hap v0.0.36-0.20261128065219-73083d7f7721/go.mod h1:eVtLJoD5yI96VACn+cVIiAOtUWBlXJifIaubsEsBHzA=
 github.com/miekg/dns v1.1.61/go.mod h1:mnAarhS3nWaW+NVP2wTkYVIZyHNJ098SJZUki3eykwQ=
 github.com/miekg/dns v1.1.73 h1:uhT8nJxmTrPJYClxVxTCX+CVn6qnzSiybRk72Z6DgrE=
 github.com/miekg/dns v1.1.73/go.mod h1:RW2Obtfd5NZHvOFe3zYG0W8koWOQtAzyHaLo8vASBuQ=
