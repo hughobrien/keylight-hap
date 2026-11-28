@@ -21,4 +21,6 @@ require (
 	gopkg.in/Regis24GmbH/go-diacritics.v2 v2.0.3 // indirect
 )
 
-replace github.com/brutella/hap => github.com/hughobrien/hap v0.0.36-0.20261128061107-016e6af0a9ac
+replace github.com/brutella/hap => github.com/hughobrien/hap v0.0.36-0.20261128065219-73083d7f7721
+
+replace github.com/brutella/dnssd => github.com/hughobrien/dnssd v1.2.15-0.20261128065052-c8992a5dcb51

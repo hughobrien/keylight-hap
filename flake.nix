@@ -42,7 +42,7 @@
             # NAR hash of this module set. To refresh after changing deps: set to
             # pkgs.lib.fakeHash, run `nix build .#keylight-hap`, paste the
             # reported `got:` hash here.
-            vendorHash = "sha256-FPycfIi6BSAldjaYttjmQexXnuwn+13FRe8PXNGscTo=";
+            vendorHash = "sha256-kkQfn30EJ40AwWJdCsFYK9czkSMth2co5V7BUrXGIwQ=";
             subPackages = [ "cmd/keylight-hap" ];
             ldflags = [
               "-s"
