@@ -3,7 +3,7 @@
 
   inputs = {
     ci.url = "git+https://forgejo.wg/hughobrien/ci.git?ref=main";
-    nixpkgs.follows = "ci/nixpkgs";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
 
   outputs =
@@ -59,8 +59,8 @@
         };
     in
     ci.lib.repo {
-      inherit self;
-      lintArgs.markdownExclude = [ "docs/superpowers" ];
+      inherit self nixpkgs;
+      lintArgs.exclude = [ "docs/superpowers" ];
       packages =
         p:
         [
@@ -73,11 +73,6 @@
         ++ p.lib.optionals p.stdenv.hostPlatform.isLinux [ p.clang ];
       env.GOTOOLCHAIN = "local";
       checks = p: {
-        gofmt = {
-          command = "drift=$(gofmt -l . | grep -v '^vendor/' || true); [ -z \"$drift\" ] || { echo \"gofmt drift: $drift\"; exit 1; }";
-          quick = true;
-          inBuildOf = mkPackage p;
-        };
         vet = {
           command = "go vet ./...";
           quick = true;
