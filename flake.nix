@@ -13,117 +13,41 @@
       nixpkgs,
     }:
     let
-      systems = [
-        "x86_64-linux"
-        "aarch64-linux"
-        "aarch64-darwin"
-      ];
-      forEachSystem = f: nixpkgs.lib.genAttrs systems f;
+      forEachSystem = nixpkgs.lib.genAttrs ci.lib.systems;
+      version = "0.1.0";
 
-      perSystem = forEachSystem (
-        system:
-        let
-          pkgs = nixpkgs.legacyPackages.${system};
-          ciLib = ci.lib.forSystem system;
-          version = "0.1.0";
-
-          keylight-hap-pkg = pkgs.buildGo127Module {
-            pname = "keylight-hap";
-            inherit version;
-            src = pkgs.lib.fileset.toSource {
-              root = ./.;
-              fileset = pkgs.lib.fileset.unions [
-                ./go.mod
-                ./go.sum
-                ./cmd
-                ./internal
-              ];
-            };
-            # NAR hash of this module set. To refresh after changing deps: set to
-            # pkgs.lib.fakeHash, run `nix build .#keylight-hap`, paste the
-            # reported `got:` hash here.
-            vendorHash = "sha256-kkQfn30EJ40AwWJdCsFYK9czkSMth2co5V7BUrXGIwQ=";
-            subPackages = [ "cmd/keylight-hap" ];
-            ldflags = [
-              "-s"
-              "-w"
-            ];
-            doCheck = true;
-            meta = with pkgs.lib; {
-              description = "Exposes Elgato Key Lights to HomeKit";
-              homepage = "https://forgejo.wg/hughobrien/keylight-hap";
-              license = licenses.gpl3Plus;
-              platforms = platforms.unix;
-              mainProgram = "keylight-hap";
-            };
-          };
-
-          lintCheck = ciLib.lint {
-            inherit self;
-            markdownExclude = [ "docs/superpowers" ];
-          };
-
-          goGateCheck = keylight-hap-pkg.overrideAttrs (old: {
-            pname = "keylight-hap-ci-gate";
-            nativeBuildInputs =
-              (old.nativeBuildInputs or [ ])
-              ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.clang ];
-            doCheck = true;
-            checkPhase = ''
-              runHook preCheck
-              export HOME="$TMPDIR"
-              go vet ./...
-              drift=$(gofmt -l . | grep -v '^vendor/' || true)
-              [ -z "$drift" ] || { echo "gofmt drift: $drift"; exit 1; }
-              go test ./...
-              ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
-                CGO_ENABLED=1 CC=clang go test -race ./...
-              ''}
-              runHook postCheck
-            '';
-          });
-        in
-        {
-          packages = {
-            default = keylight-hap-pkg;
-            keylight-hap = keylight-hap-pkg;
-          };
-
-          apps.default = {
-            type = "app";
-            program = pkgs.lib.getExe keylight-hap-pkg;
-            inherit (keylight-hap-pkg) meta;
-          };
-
-          devShells.default = pkgs.mkShell {
-            packages =
-              (
-                with pkgs;
-                [
-                  go_1_27
-                  gopls
-                  gotools
-                  go-tools
-                ]
-                ++ lib.optionals stdenv.hostPlatform.isLinux [ clang ]
-              )
-              ++ ciLib.devShellPackages;
-            env = ciLib.devShellEnv // {
-              GOTOOLCHAIN = "local";
-            };
-          };
-
-          checks.gate = pkgs.symlinkJoin {
-            name = "gate";
-            paths = [
-              lintCheck
-              goGateCheck
+      mkPackage =
+        pkgs:
+        pkgs.buildGo127Module {
+          pname = "keylight-hap";
+          inherit version;
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./go.mod
+              ./go.sum
+              ./cmd
+              ./internal
             ];
           };
-
-          formatter = pkgs.nixfmt;
-        }
-      );
+          # NAR hash of this module set. To refresh after changing deps: set to
+          # pkgs.lib.fakeHash, run `nix build .#keylight-hap`, paste the
+          # reported `got:` hash here.
+          vendorHash = "sha256-kkQfn30EJ40AwWJdCsFYK9czkSMth2co5V7BUrXGIwQ=";
+          subPackages = [ "cmd/keylight-hap" ];
+          ldflags = [
+            "-s"
+            "-w"
+          ];
+          doCheck = true;
+          meta = with pkgs.lib; {
+            description = "Exposes Elgato Key Lights to HomeKit";
+            homepage = "https://forgejo.wg/hughobrien/keylight-hap";
+            license = licenses.gpl3Plus;
+            platforms = platforms.unix;
+            mainProgram = "keylight-hap";
+          };
+        };
 
       defaultModule =
         { pkgs, lib, ... }:
@@ -134,16 +58,73 @@
               self.packages.${pkgs.stdenv.hostPlatform.system}.default;
         };
     in
-    {
-      nixosModules = {
-        default = defaultModule;
-        keylight-hap = defaultModule;
+    ci.lib.repo {
+      inherit self;
+      lintArgs.markdownExclude = [ "docs/superpowers" ];
+      packages =
+        p:
+        [
+          p.go_1_27
+          p.gopls
+          p.gotools
+          p.go-tools
+        ]
+        # clang on Darwin shadows Xcode clang; only the Linux -race check needs it.
+        ++ p.lib.optionals p.stdenv.hostPlatform.isLinux [ p.clang ];
+      env.GOTOOLCHAIN = "local";
+      checks = p: {
+        gofmt = {
+          command = "drift=$(gofmt -l . | grep -v '^vendor/' || true); [ -z \"$drift\" ] || { echo \"gofmt drift: $drift\"; exit 1; }";
+          quick = true;
+          inBuildOf = mkPackage p;
+        };
+        vet = {
+          command = "go vet ./...";
+          quick = true;
+          inBuildOf = mkPackage p;
+        };
+        test = {
+          command = "go test ./...";
+          quick = true;
+          inBuildOf = mkPackage p;
+        };
+        race = {
+          command = "CGO_ENABLED=1 CC=clang go test -race ./...";
+          # The race detector needs clang, which is only in the devShell on Linux.
+          linuxOnly = true;
+          inBuildOf = mkPackage p;
+        };
       };
+      outputs = {
+        nixosModules = {
+          default = defaultModule;
+          keylight-hap = defaultModule;
+        };
 
-      packages = forEachSystem (system: perSystem.${system}.packages);
-      apps = forEachSystem (system: perSystem.${system}.apps);
-      checks = forEachSystem (system: perSystem.${system}.checks);
-      devShells = forEachSystem (system: perSystem.${system}.devShells);
-      formatter = forEachSystem (system: perSystem.${system}.formatter);
+        packages = forEachSystem (
+          system:
+          let
+            pkg = mkPackage nixpkgs.legacyPackages.${system};
+          in
+          {
+            default = pkg;
+            keylight-hap = pkg;
+          }
+        );
+
+        apps = forEachSystem (
+          system:
+          let
+            pkg = mkPackage nixpkgs.legacyPackages.${system};
+          in
+          {
+            default = {
+              type = "app";
+              program = nixpkgs.lib.getExe pkg;
+              inherit (pkg) meta;
+            };
+          }
+        );
+      };
     };
 }
