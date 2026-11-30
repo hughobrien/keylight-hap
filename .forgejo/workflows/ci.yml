@@ -1,3 +1,4 @@
+# cycle: runs on every PR and push to main and by hand; the shared ci gate (lint, tests, NixOS module evaluation)
 name: ci
 
 on:

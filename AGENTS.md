@@ -1,5 +1,7 @@
 # keylight-hap
 
+Forge rules (read first): @~/src/ci/FORGE.md
+
 Go daemon and NixOS module that discovers Elgato Key Lights on the LAN via mDNS (`_elg._tcp`) and exposes them to Apple HomeKit via `brutella/hap` (including Adaptive Lighting).
 
 ## Commands
@@ -12,8 +14,6 @@ nix run .#default            # run keylight-hap
 nix develop                  # shell with go_1_27, gopls, gotools, go-tools, and ci lint tools
 nix flake check --all-systems --no-build
 ```
-
-Tests: `cycle test-fast` while working, `cycle test-all` for everything (defined in `flake.nix`).
 
 To refresh `vendorHash` in `flake.nix` after updating `go.mod` / `go.sum`: set `vendorHash = pkgs.lib.fakeHash;`, run `nix build .#keylight-hap`, and paste the reported `got: sha256-...` hash.
 
@@ -29,4 +29,4 @@ To refresh `vendorHash` in `flake.nix` after updating `go.mod` / `go.sum`: set `
 
 ## Workflow & Skills
 
-This repository uses the Forge `standard` archetype (`inputs.ci`, `checks.x86_64-linux.gate`, `.forgejo/workflows/ci.yml`). Follow the `forge`, `forge-repo`, and `bigthink-deploy` skills when operating here (for `bigthink` deploys, update only the `keylight-hap` flake input in `nixos-bigthink`).
+For `bigthink` deploys, update only the `keylight-hap` flake input in `nixos-bigthink`.
