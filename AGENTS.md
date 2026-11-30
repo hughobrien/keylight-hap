@@ -6,7 +6,7 @@ Go daemon and NixOS module that discovers Elgato Key Lights on the LAN via mDNS 
 
 ## Commands
 
-Use `cycle` by default for all development rather than editing `main` directly (see [cycle usage](https://forgejo.wg/hughobrien/cycle/src/branch/main/EXAMPLES.md)); all builds, checks, and dev tooling run through Nix and `cycle`:
+All builds, checks, and dev tooling run through Nix:
 
 ```sh
 nix build .#keylight-hap     # build binary package
